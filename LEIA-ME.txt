@@ -1,0 +1,1 @@
+Publicar os arquivos em hospedagem HTTPS estática exclusiva. No Safari do iPad, abrir o endereço, aguardar carregamento, compartilhar > Adicionar à Tela de Início. Testar em modo avião após instalação. Dados locais: exportar backups regularmente. Não abrir index.html pelo app Arquivos. Não contém banco externo.
