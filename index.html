@@ -96,16 +96,16 @@ function pcsmMenu(){
  const p=get(ra,'Procedimento'), a=get(ra,'Atendimento'), cat=get(gr,'Categoria'), total=get(gr,'Total de Pacientes'), gm=get(gr,'Ano/Mês');
  const family=x=>['atendimentoafamilia','atendimentofamiliar','atendimentoafamiliares'].includes(norm(x));
  if(Math.min(p,a,cat,total,gm)>=0&&ra.rows.every(x=>/^\d{10}$/.test(x[p]))&&gr.rows.every(x=>x[gm]===m&&Number.isInteger(num(x[total])))){
- const individual=ra.rows.filter(x=>family(x[a])).length;
+ const individual=ra.rows.filter(x=>x[p]==='0301080224').length;
  const collective=gr.rows.filter(x=>family(x[cat])).reduce((sum,x)=>sum+num(x[total]),0);
- const n=individual+collective;result.I7={n,d,v:d?100*n/d:null};notes.push('I7: '+individual+' atendimentos familiares RAAS + '+collective+' participações em grupos de categoria familiar explícita. Confira a classificação antes de salvar.');
+ const n=individual+collective;if(gr.rows.some(x=>norm(x[cat]).includes('familiar')&&!family(x[cat])))notes.push('I7: categorias de protagonismo usuário/familiar não distinguem familiares; cálculo bloqueado até revisão manual.');else result.I7={n,d,v:d?100*n/d:null};notes.push('I7: '+individual+' atendimentos familiares RAAS + '+collective+' participações em grupos de categoria familiar explícita. Confira a classificação antes de salvar.');
  }else notes.push('I7: cabeçalhos, procedimentos ou competência incompatíveis; lançamento manual necessário.');
  }else notes.push('I7: requer RAAS, grupos e 135 da mesma competência.');
 
  const bc=reports.BPAC, bi=reports.BPAI;
  if(ra&&bc&&bi){
- const rp=get(ra,'Procedimento'),ip=get(bi,'Procedimento'),cq=get(bc,'Qtd Evol');
- if(Math.min(rp,ip,cq)>=0&&ra.rows.every(x=>/^\d{10}$/.test(x[rp]))&&bi.rows.every(x=>/^\d{10}$/.test(x[ip]))&&bc.rows.every(x=>Number.isSafeInteger(num(x[cq]))&&num(x[cq])>=0)){
+ const rp=get(ra,'Procedimento'),ip=get(bi,'Procedimento'),cq=get(bc,'Qtd Evol');const dateOK=(r,i)=>i>=0&&r.rows.every(x=>/^\d{2}\/\d{2}\/\d{4}$/.test(x[i])&&x[i].slice(6)+'-'+x[i].slice(3,5)===m);
+ if(dateOK(ra,ra.h.lastIndexOf('atendimento'))&&dateOK(bi,get(bi,'Data'))&&dateOK(bc,get(bc,'Data'))&&Math.min(rp,ip,cq)>=0&&ra.rows.every(x=>/^\d{10}$/.test(x[rp]))&&bi.rows.every(x=>/^\d{10}$/.test(x[ip]))&&bc.rows.every(x=>Number.isSafeInteger(num(x[cq]))&&num(x[cq])>=0)){
  const individual=ra.rows.filter(x=>x[rp]==='0301080208').length;
  const consolidated=bc.rows.reduce((sum,x)=>sum+num(x[cq]),0);
  const production=ra.rows.length+bi.rows.length+consolidated;
