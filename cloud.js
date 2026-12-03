@@ -398,6 +398,39 @@ function showRequests(parent, requests, manager) {
     }
 }
 
+
+// CENTRAL DE GESTÃO
+function renderManager(p, units, requests, members) {
+    const style=document.createElement('style');
+    style.textContent='#unitPanel.manager-center{width:100%;text-align:left} #gate:has(.manager-center)>article{width:min(1000px,96vw);max-width:1000px;max-height:94dvh;overflow:auto} .mc-tabs,.mc-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0} .mc-tabs button,.mc-actions button{width:auto;flex:1 1 130px;margin:0} .mc-tabs button[aria-pressed="false"]{background:#e4eee8;color:#24583e} .mc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px} .mc-card{border:1px solid #7a9e8666;border-radius:14px;padding:16px;min-width:0;overflow-wrap:anywhere} .mc-card h3{margin:0 0 8px} .mc-card p{margin:6px 0} .mc-stat{font-size:28px;font-weight:700} .mc-search{width:100%;box-sizing:border-box;margin:12px 0}';
+    p.classList.add('manager-center');p.append(style);
+    const el=(tag,t,cls)=>{const x=document.createElement(tag);if(t!==undefined)x.textContent=t;if(cls)x.className=cls;return x};
+    p.append(el('h2','Central de Gestão Multiunidades'));
+    const stats=el('div',undefined,'mc-grid');
+    for(const [label,n] of [['Unidades cadastradas',units.length],['Solicitações pendentes',requests.filter(r=>r.status==='pending').length],['Profissionais autorizados',members.filter(m=>m.active).length]]){const c=el('div',undefined,'mc-card');c.append(el('div',String(n),'mc-stat'),el('div',label));stats.append(c)}p.append(stats);
+    const tabs=el('div',undefined,'mc-tabs'), content=el('div');p.append(tabs,content);
+    let current='units';
+    const options=[['units','Unidades'],['requests','Solicitações'],['members','Profissionais']];
+    function draw(){
+        content.replaceChildren();
+        for(const b of tabs.children)b.setAttribute('aria-pressed',String(b.dataset.tab===current));
+        if(current==='requests'){showRequests(content,requests,true);return;}
+        const search=el('input',undefined,'mc-search');search.placeholder='Buscar unidade ou CNES';search.setAttribute('aria-label','Buscar unidade ou CNES');content.append(search);
+        const grid=el('div',undefined,'mc-grid');content.append(grid);
+        function list(){grid.replaceChildren();const q=search.value.trim().toLocaleLowerCase('pt-BR');for(const u of units.filter(u=>(u.name+' '+u.cnes).toLocaleLowerCase('pt-BR').includes(q))){
+            const c=el('div',undefined,'mc-card');const active=members.filter(m=>m.cnes===u.cnes&&m.active);
+            c.append(el('h3',u.name),el('p','CNES '+u.cnes+' · '+u.modality),el('p',(unitStatus[u.status]||u.status)+' · '+active.length+'/3 vagas ocupadas'));
+            if(current==='units'){const actions=el('div',undefined,'mc-actions');button(actions,'Acessar unidade',()=>openUnit(u));button(actions,'Ver profissionais',()=>{current='members';draw()});c.append(actions);const details=el('details');details.append(el('summary','Gerenciar situação da unidade'));for(const [status,label] of [['approved','Ativar unidade'],['blocked','Bloquear unidade']])button(details,label,async()=>{if(!confirm(label+'?'))return;check(await db.from('units').update({status}).eq('cnes',u.cnes).select().single());await panel()});c.append(details);}
+            else for(let slot=1;slot<=3;slot++){const m=active.find(x=>x.slot===slot);c.append(el('p',(slot===1?'Principal':'Profissional '+slot)+': '+(m?m.full_name:'Vaga disponível')));}
+            grid.append(c);
+        }if(!grid.children.length)grid.append(el('p','Nenhuma unidade encontrada.'));}
+        search.oninput=list;list();
+        if(current==='units'){const d=el('details');d.append(el('summary','Cadastrar nova unidade'));const f=el('form');f.innerHTML='<input name="name" placeholder="Nome oficial" required><input name="cnes" placeholder="CNES" pattern="[0-9]{7}" maxlength="7" required><input name="modality" placeholder="Modalidade" required><input name="responsible" placeholder="Responsável" required><button>Cadastrar unidade</button>';f.onsubmit=async e=>{e.preventDefault();const b=f.querySelector('button');b.disabled=true;try{const data=Object.fromEntries([...new FormData(f)].map(([k,v])=>[k,v.trim()]));if(!Object.values(data).every(Boolean)||!/^\d{7}$/.test(data.cnes))throw Error('Preencha todos os campos.');check(await db.from('units').insert({...data,owner_id:null,status:'approved'}));await panel()}catch(e){msg(e.message)}finally{b.disabled=false}};d.append(f);content.append(d);}
+    }
+    for(const [id,label] of options){button(tabs,label,()=>{current=id;draw()});tabs.lastElementChild.dataset.tab=id;}
+    draw();button(p,'Sair',async()=>{check(await db.auth.signOut());location.reload()});
+}
+
 // PAINEL MULTIUNIDADES
 
 async function panel() {
@@ -454,12 +487,19 @@ async function panel() {
     const p = $('unitPanel');
 
     p.replaceChildren();
+    p.classList.remove('manager-center');
 
     msg(
         manager
             ? 'Gestor Geral'
             : 'Responsável pela unidade'
     );
+
+    if (manager) {
+        const members = check(await db.from('unit_members').select('cnes,user_id,slot,full_name,active').order('slot'));
+        renderManager(p, units, requests, members);
+        return;
+    }
 
     const heading = document.createElement('h2');
 
