@@ -177,7 +177,7 @@ const unitStatus = {
 
 // NOVA SOLICITAÇÃO DE ACESSO PELO CNES
 
-function requestForm(parent, user, units) {
+function requestForm(parent, user, units, directory) {
 
     const form = document.createElement('form');
 
@@ -307,6 +307,23 @@ function requestForm(parent, user, units) {
         }
     };
 
+    const choice = document.createElement('select');
+    choice.setAttribute('aria-label','Selecionar unidade cadastrada');
+    choice.add(new Option('Nova unidade — informar dados',''));
+    for (const u of directory) choice.add(new Option(u.name+' · '+u.cnes,u.cnes));
+    const label = document.createElement('label');
+    label.textContent = 'Selecionar unidade cadastrada ou cadastrar nova';
+    label.append(choice);
+    form.prepend(label);
+    function applyChoice() {
+        const u = directory.find(x=>x.cnes===choice.value);
+        for(const [key,value] of Object.entries({cnes:u?.cnes||'',unit_name:u?.name||'',modality:u?.modality||''})){
+            const field=form.elements.namedItem(key);
+            field.value=value;field.readOnly=!!u;
+        }
+    }
+    choice.onchange=applyChoice;
+    if(directory.some(u=>u.cnes===initial.cnes)){choice.value=initial.cnes;applyChoice();}
     parent.append(form);
 }
 
@@ -515,7 +532,8 @@ async function panel() {
     // FORMULÁRIO DO RESPONSÁVEL
 
     if (!manager && !requests.some(r => r.status === 'pending')) {
-        requestForm(p, user, units);
+        const directory = check(await db.from('unit_directory').select('cnes,name,modality').order('name'));
+        requestForm(p, user, units, directory);
     } else if (!manager) {
         const notice = document.createElement('p');
         notice.textContent = 'Sua solicitação está aguardando avaliação do Gestor Geral. Nenhum acesso será liberado antes da aprovação.';
