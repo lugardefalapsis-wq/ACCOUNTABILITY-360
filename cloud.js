@@ -702,6 +702,9 @@ async function openUnit(u) {
         throw Error('Aguarde a gravação.');
     }
 
+    const allowed = check(await db.from('units').select('cnes,status').eq('cnes',u.cnes).maybeSingle());
+    const manager = check(await db.rpc('manager_status'));
+    if (!allowed || (!manager && allowed.status !== 'approved')) throw Error('Acesso não autorizado.');
     const row = check(
         await db
             .from('workspaces')
@@ -797,6 +800,23 @@ window.cloudSave = async function(value) {
         saving = false;
     }
 };
+
+// Revalidar autorização de sessões abertas.
+let validating=false;
+async function validateOpenUnit(){
+    if(!selected||saving||validating)return;
+    validating=true;
+    const cnes=selected;
+    try{
+        const u=check(await db.from('units').select('cnes,status').eq('cnes',cnes).maybeSingle());
+        const manager=check(await db.rpc('manager_status'));
+        if(selected===cnes&&(!u||(!manager&&u.status!=='approved'))){await panel();msg('Acesso à unidade revogado.');}
+    }catch(e){
+        if(selected===cnes&&!saving){selected=null;base=undefined;main.replaceChildren();document.body.classList.add('locked');$('gate').hidden=false;msg('Não foi possível validar o acesso. Reabra o sistema.');}
+    }finally{validating=false;}
+}
+setInterval(validateOpenUnit,15000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)validateOpenUnit()});
 
 // TROCA DE UNIDADE
 
