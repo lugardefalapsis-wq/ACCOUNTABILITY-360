@@ -421,7 +421,13 @@ function renderManager(p, units, requests, members) {
             const c=el('div',undefined,'mc-card');const active=members.filter(m=>m.cnes===u.cnes&&m.active);
             c.append(el('h3',u.name),el('p','CNES '+u.cnes+' · '+u.modality),el('p',(unitStatus[u.status]||u.status)+' · '+active.length+'/3 vagas ocupadas'));
             if(current==='units'){const actions=el('div',undefined,'mc-actions');button(actions,'Acessar unidade',()=>openUnit(u));button(actions,'Ver profissionais',()=>{current='members';draw()});c.append(actions);const details=el('details');details.append(el('summary','Gerenciar situação da unidade'));for(const [status,label] of [['approved','Ativar unidade'],['blocked','Bloquear unidade']])button(details,label,async()=>{if(!confirm(label+'?'))return;check(await db.from('units').update({status}).eq('cnes',u.cnes).select().single());await panel()});c.append(details);}
-            else for(let slot=1;slot<=3;slot++){const m=active.find(x=>x.slot===slot);c.append(el('p',(slot===1?'Principal':'Profissional '+slot)+': '+(m?m.full_name:'Vaga disponível')));}
+            else {
+for(let slot=1;slot<=3;slot++){const m=active.find(x=>x.slot===slot);c.append(el('p',(slot===1?'Principal':'Profissional '+slot)+': '+(m?m.full_name:'Vaga disponível')));
+if(m)button(c,'Bloquear '+m.full_name,async()=>{if(!confirm('Bloquear somente '+m.full_name+' e liberar sua vaga?'))return;check(await db.rpc('set_unit_member_active',{p_cnes:u.cnes,p_user:m.user_id,p_active:false}));await panel();msg('Profissional bloqueado. Vaga liberada.');});}
+const inactive=members.filter(m=>m.cnes===u.cnes&&!m.active);
+if(inactive.length){c.append(el('h4','Profissionais bloqueados'));for(const m of inactive){c.append(el('p',m.full_name+' · Bloqueado'));button(c,'Desbloquear '+m.full_name,async()=>{if(!confirm('Desbloquear '+m.full_name+'?'))return;check(await db.rpc('set_unit_member_active',{p_cnes:u.cnes,p_user:m.user_id,p_active:true}));await panel();msg('Profissional desbloqueado.');});}}
+c.append(el('p','Para substituir um profissional, bloqueie o acesso anterior e aprove a solicitação do novo profissional na aba Solicitações.'));
+}
             grid.append(c);
         }if(!grid.children.length)grid.append(el('p','Nenhuma unidade encontrada.'));}
         search.oninput=list;list();
