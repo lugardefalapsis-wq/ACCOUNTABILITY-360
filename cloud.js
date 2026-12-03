@@ -118,7 +118,7 @@ $('loginForm').onsubmit = async e => {
 
             if (!r.session) {
                 msg(
-                    'Confirme seu e-mail e retorne ao sistema para enviar a solicitação de acesso.'
+                    'Confirme seu e-mail e entre no sistema. Sua solicitação será registrada automaticamente.'
                 );
                 return;
             }
@@ -397,7 +397,7 @@ async function panel() {
         await db.from('units').select('*')
     );
 
-    const requests = check(
+    let requests = check(
         await db
             .from('unit_access_requests')
             .select('*')
@@ -405,6 +405,20 @@ async function panel() {
                 ascending: false
             })
     );
+
+    // Enviar a solicitação inicial após confirmação do e-mail.
+    const draft = user.user_metadata?.request;
+    if (!manager && draft && /^\d{7}$/.test(draft.cnes || '') &&
+        [draft.name, draft.modality, draft.responsible].every(v => typeof v === 'string' && v.trim()) &&
+        !units.some(u => u.cnes === draft.cnes) &&
+        !requests.some(r => r.cnes === draft.cnes)) {
+        const result = await db.from('unit_access_requests').insert({
+            cnes: draft.cnes, unit_name: draft.name.trim(),
+            modality: draft.modality.trim(), responsible: draft.responsible.trim()
+        });
+        if (result.error && result.error.code !== '23505') throw result.error;
+        requests = check(await db.from('unit_access_requests').select('*').order('created_at', {ascending:false}));
+    }
 
     $('loginForm').hidden = true;
     $('registerToggle').hidden = true;
@@ -500,8 +514,12 @@ async function panel() {
 
     // FORMULÁRIO DO RESPONSÁVEL
 
-    if (!manager) {
+    if (!manager && !requests.some(r => r.status === 'pending')) {
         requestForm(p, user, units);
+    } else if (!manager) {
+        const notice = document.createElement('p');
+        notice.textContent = 'Sua solicitação está aguardando avaliação do Gestor Geral. Nenhum acesso será liberado antes da aprovação.';
+        p.append(notice);
     }
 
     // CADASTRO INSTITUCIONAL PELO GESTOR
