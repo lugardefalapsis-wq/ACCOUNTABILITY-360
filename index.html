@@ -81,7 +81,17 @@ function pcsmMenu(){
  const prp=reports['282'];if(prp&&norm(unit).startsWith('capsad')){const i=get(prp,'Pront RAPS'),j=get(prp,'Status na Rede RAPS');if(i>=0&&j>=0&&prp.rows.every(r=>r[i])){const map=new Map();let conflict=false;for(const r of prp.rows){let v=norm(r[j]);if(map.has(r[i])&&map.get(r[i])!==v)conflict=true;map.set(r[i],v)}if(!conflict&&[...map.values()].every(Boolean))put('I6',[...map.values()].filter(v=>v==='emacompanhamento').length,map.size);else notes.push('I6: status ausentes ou conflitantes; conferir fonte')}}
  const inst=reports['018'];if(inst){const i=get(inst,'Situacao de Moradia'),j=get(inst,'Status Atual Ciclo'),k=get(inst,'Paciente');if(Math.min(i,j,k)>=0){let rows=inst.rows.filter(r=>norm(r[i])==='9instituicao');if(rows.every(r=>r[j]&&r[k])&&new Set(rows.map(r=>r[k])).size===rows.length)put('I8',rows.filter(r=>norm(r[j])==='emacompanhamento').length,rows.filter(r=>['emacompanhamento','buscaativa'].includes(norm(r[j]))).length);else notes.push('I8: status de ciclo ausente ou duplicado')}}
  const hosp=reports['148'];if(hosp&&Number.isInteger(d)){const i=get(hosp,'Tipo Encaminhamento'),j=get(hosp,'Pront RAPS');if(i>=0&&j>=0&&hosp.rows.every(r=>r[i]&&r[j]))put('I9',new Set(hosp.rows.filter(r=>norm(r[i]).includes('internacaopsiquiatrica')).map(r=>r[j])).size,d)}
- notes.push('I1: renda não disponível no relatório 293; I7 e I10: exigem relatórios específicos 20 e 254 e totais de procedimentos apresentados, não equivalentes automaticamente a RAAS/BPA.');
+
+ const cad=reports['293'];
+ if(cad&&Number.isInteger(d)){
+ const i=get(cad,'Prontuário'),g=get(cad,'Gênero'),h=get(cad,'Sit. de Moradia'),r=cad.h.findIndex(x=>['renda','rendafamiliar','situacaoderenda'].includes(x));
+ const filled=x=>{const v=norm(x);return !!v&&!['seminformacao','seminformao','naoinformado','ignorado','null','undefined'].includes(v)};
+ if(r>=0&&Math.min(i,g,h)>=0&&cad.rows.every(x=>x[i])&&new Set(cad.rows.map(x=>x[i])).size===d&&cad.rows.length===d){
+ put('I1',cad.rows.filter(x=>filled(x[g])&&filled(x[h])&&filled(x[r])).length,d);
+ }else notes.push('I1: relatório 293 sem campo explícito de renda ou base incompatível; informe o numerador validado no lançamento mensal. Benefício não será usado como renda.');
+ }else notes.push('I1: requer relatórios 293 e 135 da mesma competência.');
+ notes.push('I7 e I10: aguardam regras de produção.');
+
  const pre=document.createElement('p');pre.textContent=notes.join(' | ');out.append(pre);const table=document.createElement('table');table.innerHTML='<tr><th>Indicador</th><th>Numerador</th><th>Denominador</th><th>Resultado</th></tr>';for(let i=1;i<=10;i++){let v=result['I'+i],tr=document.createElement('tr');for(const x of ['I'+i,v?.n??'Pendente',v?.d??'—',v?fmt(v.v):'Revisão metodológica / lançamento manual']){let td=document.createElement('td');td.textContent=x;tr.append(td)}table.append(tr)}out.append(table);const b=document.createElement('button');b.textContent='Salvar indicadores calculados';b.disabled=!Object.keys(result).length;b.onclick=async()=>{if(base!==workspace||!confirm('Gravar resultados calculados em '+m+'? Indicadores já existentes com o mesmo código serão substituídos.'))return;const old=base.local[m];base.local[m]={...old,...result};b.disabled=true;try{await store();month=m;show('entry')}catch(e){if(old)base.local[m]=old;else delete base.local[m];b.disabled=false;alert('Falha na gravação')}};out.append(b)}catch(e){out.textContent=e.message}};
 }
 </script><script type="module" src="cloud.js"></script></html>
