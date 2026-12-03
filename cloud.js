@@ -384,6 +384,16 @@ function showRequests(parent, requests, manager) {
             date
         );
 
+        if (manager && request.status === 'pending') {
+            for (const [approve,label] of [[true,'Aprovar acesso'],[false,'Rejeitar acesso']]) {
+                button(item,label,async()=>{
+                    if(!confirm(label+' de '+request.responsible+'?'))return;
+                    check(await db.rpc('decide_unit_request',{p_id:request.id,p_approve:approve}));
+                    await panel();
+                    msg(approve?'Acesso aprovado.':'Solicitação rejeitada.');
+                });
+            }
+        }
         parent.append(item);
     }
 }
