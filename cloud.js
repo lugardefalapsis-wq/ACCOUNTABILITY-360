@@ -1,14 +1,775 @@
-import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.89.0';
-const db=createClient('https://zgbozvqyvkluyersvbxn.supabase.co','sb_publishable_-NC0r2l1CcBf4gueI2Ki7w_h4_POzPx');
-const $=id=>document.getElementById(id), msg=t=>$('authMessage').textContent=t, check=r=>{if(r.error)throw r.error;return r.data};
-let mode='login',selected=null,revision=0,saving=false;
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.89.0';
+
+const db = createClient(
+    'https://zgbozvqyvkluyersvbxn.supabase.co',
+    'sb_publishable_-NC0r2l1CcBf4gueI2Ki7w_h4_POzPx'
+);
+
+const $ = id => document.getElementById(id);
+
+const msg = t => {
+    $('authMessage').textContent = t;
+};
+
+const check = r => {
+    if (r.error) throw r.error;
+    return r.data;
+};
+
+let mode = 'login';
+let selected = null;
+let revision = 0;
+let saving = false;
+
 document.body.classList.add('locked');
-function setMode(m){mode=m;$('requestFields').hidden=m!=='register';$('submitLogin').textContent=m==='register'?'Criar conta':m==='recovery'?'Salvar nova senha':'Entrar';$('email').required=m!=='recovery';$('email').closest('label').hidden=m==='recovery';}
-$('registerToggle').onclick=()=>setMode(mode==='register'?'login':'register');
-$('resetPassword').onclick=async()=>{try{if(!$('email').reportValidity())return;check(await db.auth.resetPasswordForEmail($('email').value,{redirectTo:location.origin+location.pathname}));msg('Verifique seu e-mail.')}catch(e){msg(e.message)}};
-$('loginForm').onsubmit=async e=>{e.preventDefault();try{const email=$('email').value,password=$('password').value;if(password.length<8)throw Error('Mínimo de oito caracteres.');if(mode==='recovery'){check(await db.auth.updateUser({password}));await panel();return}if(mode==='register'){const details={name:$('unitName').value.trim(),responsible:$('responsible').value.trim(),cnes:$('cnes').value,modality:$('modality').value};if(details.cnes||details.name||details.responsible){if(!/^\d{7}$/.test(details.cnes)||!details.name||!details.responsible)throw Error('Preencha os dados da unidade.')}const r=check(await db.auth.signUp({email,password,options:{data:{request:details},emailRedirectTo:location.origin+location.pathname}}));if(!r.session){msg('Confirme seu e-mail e retorne ao aplicativo.');return}}else check(await db.auth.signInWithPassword({email,password}));await panel()}catch(e){msg(e.message)}};
-function button(parent,label,fn){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{try{await fn()}catch(e){msg(e.message)}};parent.append(b)}
-async function panel(){if(saving)throw Error('Aguarde a gravação.');selected=null;base=undefined;main.replaceChildren();document.body.classList.add('locked');$('gate').hidden=false;const {user}=check(await db.auth.getUser());const manager=check(await db.rpc('manager_status'));let units=check(await db.from('units').select('*'));const d=user.user_metadata?.request;if(!manager&&!units.length&&d?.cnes){check(await db.from('units').insert({name:d.name,cnes:d.cnes,modality:d.modality,responsible:d.responsible,owner_id:user.id,status:'pending'}));units=check(await db.from('units').select('*'))} $('loginForm').hidden=$('registerToggle').hidden=$('resetPassword').hidden=true;const p=$('unitPanel');p.replaceChildren();msg(manager?'Gestor Geral':'Responsável pela unidade');for(const u of units){const h=document.createElement('h3');h.textContent=u.name+' · '+u.cnes+' · '+u.status;p.append(h);if(manager||u.status==='approved')button(p,'Abrir unidade',()=>openUnit(u));if(manager)for(const [status,label] of [['approved','Aprovar / desbloquear'],['rejected','Rejeitar'],['blocked','Bloquear']])button(p,label,async()=>{check(await db.from('units').update({status}).eq('cnes',u.cnes).select().single());await panel()})}if(manager){const f=document.createElement('form');f.innerHTML='<h3>Cadastrar unidade</h3><input name="name" placeholder="Nome oficial" required><input name="cnes" placeholder="CNES" pattern="[0-9]{7}" required><input name="modality" placeholder="Modalidade" required><input name="responsible" placeholder="Responsável" required><button>Cadastrar</button>';f.onsubmit=async e=>{e.preventDefault();try{check(await db.from('units').insert({...Object.fromEntries(new FormData(f)),owner_id:null,status:'approved'}));await panel()}catch(e){msg(e.message)}};p.append(f)}button(p,'Sair',async()=>{check(await db.auth.signOut());location.reload()})}
-async function openUnit(u){const row=check(await db.from('workspaces').select('*').eq('cnes',u.cnes).maybeSingle());selected=u.cnes;revision=row?.revision||0;base=row?.payload||{official:{},scores:{},tables:[],local:{},targets:{},plans:[]};document.querySelector('.institution strong').textContent=u.name;document.querySelector('.institution small').textContent=u.modality+' · CNES '+u.cnes;$('gate').hidden=true;document.body.classList.remove('locked');show('dash')}
-window.cloudSave=async function(value){if(!selected||saving)throw Error('Gravação indisponível');saving=true;const snapshot=JSON.parse(JSON.stringify(value));try{const r=revision?await db.from('workspaces').update({payload:snapshot,revision:revision+1}).eq('cnes',selected).eq('revision',revision).select().single():await db.from('workspaces').insert({cnes:selected,payload:snapshot}).select().single();revision=check(r).revision}catch(e){alert('Falha ao gravar. Reabra a unidade para atualizar os dados antes de tentar novamente.');throw e}finally{saving=false}};
-const side=document.querySelector('.sidefoot');button(side,'Trocar unidade / sair',panel);db.auth.onAuthStateChange(event=>{if(event==='PASSWORD_RECOVERY')setMode('recovery');if(event==='SIGNED_OUT'){selected=null;base=undefined;main.replaceChildren();document.body.classList.add('locked');$('gate').hidden=false}});const session=await db.auth.getSession();if(session.data.session&&mode!=='recovery')try{await panel()}catch(e){msg(e.message)}if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
+// LOGIN E CADASTRO
+
+function setMode(m) {
+    mode = m;
+
+    $('requestFields').hidden = m !== 'register';
+
+    $('submitLogin').textContent =
+        m === 'register'
+            ? 'Criar conta'
+            : m === 'recovery'
+                ? 'Salvar nova senha'
+                : 'Entrar';
+
+    $('email').required = m !== 'recovery';
+    $('email').closest('label').hidden = m === 'recovery';
+}
+
+$('registerToggle').onclick = () => {
+    setMode(mode === 'register' ? 'login' : 'register');
+};
+
+// RECUPERAÇÃO DE SENHA
+
+$('resetPassword').onclick = async () => {
+    try {
+        if (!$('email').reportValidity()) return;
+
+        check(await db.auth.resetPasswordForEmail(
+            $('email').value,
+            {
+                redirectTo: location.origin + location.pathname
+            }
+        ));
+
+        msg('Verifique seu e-mail.');
+
+    } catch (e) {
+        msg(e.message);
+    }
+};
+
+// AUTENTICAÇÃO
+
+$('loginForm').onsubmit = async e => {
+    e.preventDefault();
+
+    try {
+        const email = $('email').value.trim();
+        const password = $('password').value;
+
+        if (password.length < 8) {
+            throw Error('A senha deve possuir no mínimo oito caracteres.');
+        }
+
+        if (mode === 'recovery') {
+            check(await db.auth.updateUser({ password }));
+            setMode('login');
+            await panel();
+            return;
+        }
+
+        if (mode === 'register') {
+
+            const details = {
+                name: $('unitName').value.trim(),
+                responsible: $('responsible').value.trim(),
+                cnes: $('cnes').value.trim(),
+                modality: $('modality').value.trim()
+            };
+
+            if (
+                !/^\d{7}$/.test(details.cnes) ||
+                !details.name ||
+                !details.responsible ||
+                !details.modality
+            ) {
+                throw Error('Preencha corretamente todos os dados da unidade.');
+            }
+
+            const r = check(await db.auth.signUp({
+                email,
+                password,
+                options: {
+                    data: {
+                        request: details
+                    },
+                    emailRedirectTo:
+                        location.origin + location.pathname
+                }
+            }));
+
+            if (!r.session) {
+                msg(
+                    'Confirme seu e-mail e retorne ao sistema para enviar a solicitação de acesso.'
+                );
+                return;
+            }
+
+        } else {
+            check(await db.auth.signInWithPassword({
+                email,
+                password
+            }));
+        }
+
+        await panel();
+
+    } catch (e) {
+        msg(e.message);
+    }
+};
+
+// BOTÕES DO SISTEMA
+
+function button(parent, label, fn) {
+    const b = document.createElement('button');
+
+    b.textContent = label;
+    b.type = 'button';
+
+    b.onclick = async () => {
+        b.disabled = true;
+
+        try {
+            await fn();
+        } catch (e) {
+            msg(e.message);
+        } finally {
+            b.disabled = false;
+        }
+    };
+
+    parent.append(b);
+}
+
+// STATUS DAS SOLICITAÇÕES
+
+const requestStatus = {
+    pending: 'Aguardando aprovação',
+    approved: 'Aprovada',
+    rejected: 'Rejeitada'
+};
+
+const unitStatus = {
+    pending: 'Aguardando aprovação',
+    approved: 'Ativa',
+    rejected: 'Rejeitada',
+    blocked: 'Bloqueada'
+};
+
+// NOVA SOLICITAÇÃO DE ACESSO PELO CNES
+
+function requestForm(parent, user, units) {
+
+    const form = document.createElement('form');
+
+    form.innerHTML = `
+        <h3>Solicitar acesso à unidade</h3>
+
+        <p>
+            Informe os dados da unidade e aguarde
+            a aprovação do Gestor Geral.
+        </p>
+
+        <label>CNES</label>
+        <input
+            name="cnes"
+            placeholder="CNES com 7 dígitos"
+            pattern="[0-9]{7}"
+            inputmode="numeric"
+            maxlength="7"
+            required
+        >
+
+        <label>Nome oficial da unidade</label>
+        <input
+            name="unit_name"
+            placeholder="Nome oficial da unidade"
+            maxlength="250"
+            required
+        >
+
+        <label>Modalidade</label>
+        <input
+            name="modality"
+            placeholder="Ex.: CAPSad III ou CAPSi"
+            maxlength="100"
+            required
+        >
+
+        <label>Nome do responsável</label>
+        <input
+            name="responsible"
+            placeholder="Nome completo"
+            maxlength="250"
+            required
+        >
+
+        <button type="submit">
+            Enviar solicitação
+        </button>
+    `;
+
+    const previous = user.user_metadata?.request || {};
+
+    const initial = {
+        cnes: previous.cnes,
+        unit_name: previous.name,
+        modality: previous.modality,
+        responsible: previous.responsible
+    };
+
+    for (const [key, value] of Object.entries(initial)) {
+        if (typeof value === 'string') {
+            form.elements.namedItem(key).value = value;
+        }
+    }
+
+    form.onsubmit = async e => {
+        e.preventDefault();
+
+        const submit = form.querySelector('button');
+        submit.disabled = true;
+
+        try {
+            const data = Object.fromEntries(
+                [...new FormData(form)].map(
+                    ([key, value]) => [key, value.trim()]
+                )
+            );
+
+            if (!/^\d{7}$/.test(data.cnes)) {
+                throw Error('Informe um CNES válido com sete dígitos.');
+            }
+
+            if (
+                !data.unit_name ||
+                !data.modality ||
+                !data.responsible
+            ) {
+                throw Error('Preencha todos os campos.');
+            }
+
+            if (
+                units.some(
+                    u => u.cnes === data.cnes &&
+                    u.status === 'approved'
+                )
+            ) {
+                throw Error('Você já possui acesso a esta unidade.');
+            }
+
+            const result = await db
+                .from('unit_access_requests')
+                .insert({
+                    cnes: data.cnes,
+                    unit_name: data.unit_name,
+                    modality: data.modality,
+                    responsible: data.responsible
+                });
+
+            if (result.error?.code === '23505') {
+                throw Error(
+                    'Já existe uma solicitação pendente para este CNES.'
+                );
+            }
+
+            check(result);
+
+            await panel();
+
+            msg(
+                'Solicitação enviada com sucesso. Aguarde a aprovação do Gestor Geral.'
+            );
+
+        } catch (e) {
+            msg(e.message);
+        } finally {
+            submit.disabled = false;
+        }
+    };
+
+    parent.append(form);
+}
+
+// LISTAGEM DAS SOLICITAÇÕES
+
+function showRequests(parent, requests, manager) {
+
+    const title = document.createElement('h3');
+
+    title.textContent = manager
+        ? 'Solicitações de acesso recebidas'
+        : 'Minhas solicitações de acesso';
+
+    parent.append(title);
+
+    if (!requests.length) {
+        const empty = document.createElement('p');
+
+        empty.textContent = 'Nenhuma solicitação registrada.';
+
+        parent.append(empty);
+        return;
+    }
+
+    for (const request of requests) {
+
+        const item = document.createElement('article');
+
+        const name = document.createElement('h4');
+        name.textContent = request.unit_name;
+
+        const cnes = document.createElement('p');
+        cnes.textContent = 'CNES: ' + request.cnes;
+
+        const modality = document.createElement('p');
+        modality.textContent = 'Modalidade: ' + request.modality;
+
+        const responsible = document.createElement('p');
+        responsible.textContent =
+            'Responsável: ' + request.responsible;
+
+        const status = document.createElement('p');
+        status.textContent =
+            'Situação: ' +
+            (requestStatus[request.status] || request.status);
+
+        const date = document.createElement('p');
+        date.textContent =
+            'Solicitação: ' +
+            new Date(request.created_at).toLocaleString('pt-BR');
+
+        item.append(
+            name,
+            cnes,
+            modality,
+            responsible,
+            status,
+            date
+        );
+
+        parent.append(item);
+    }
+}
+
+// PAINEL MULTIUNIDADES
+
+async function panel() {
+
+    if (saving) {
+        throw Error('Aguarde a gravação.');
+    }
+
+    selected = null;
+    base = undefined;
+
+    main.replaceChildren();
+
+    document.body.classList.add('locked');
+    $('gate').hidden = false;
+
+    const { user } = check(await db.auth.getUser());
+
+    const manager = check(
+        await db.rpc('manager_status')
+    );
+
+    const units = check(
+        await db.from('units').select('*')
+    );
+
+    const requests = check(
+        await db
+            .from('unit_access_requests')
+            .select('*')
+            .order('created_at', {
+                ascending: false
+            })
+    );
+
+    $('loginForm').hidden = true;
+    $('registerToggle').hidden = true;
+    $('resetPassword').hidden = true;
+
+    const p = $('unitPanel');
+
+    p.replaceChildren();
+
+    msg(
+        manager
+            ? 'Gestor Geral'
+            : 'Responsável pela unidade'
+    );
+
+    const heading = document.createElement('h2');
+
+    heading.textContent = manager
+        ? 'Gestão de unidades'
+        : 'Minhas unidades';
+
+    p.append(heading);
+
+    // UNIDADES CADASTRADAS
+
+    for (const u of units) {
+
+        const item = document.createElement('article');
+
+        const h = document.createElement('h3');
+
+        h.textContent = u.name;
+
+        const info = document.createElement('p');
+
+        info.textContent =
+            'CNES: ' + u.cnes +
+            ' · ' + u.modality +
+            ' · ' + (unitStatus[u.status] || u.status);
+
+        const responsible = document.createElement('p');
+
+        responsible.textContent =
+            'Responsável: ' +
+            (u.responsible || 'Não informado');
+
+        item.append(h, info, responsible);
+
+        if (manager || u.status === 'approved') {
+            button(
+                item,
+                'Abrir unidade',
+                () => openUnit(u)
+            );
+        }
+
+        if (manager) {
+
+            const actions = [
+                ['approved', 'Aprovar / desbloquear'],
+                ['rejected', 'Rejeitar'],
+                ['blocked', 'Bloquear']
+            ];
+
+            for (const [status, label] of actions) {
+
+                button(item, label, async () => {
+
+                    if (!confirm(
+                        'Confirma a alteração da situação da unidade?'
+                    )) return;
+
+                    check(
+                        await db
+                            .from('units')
+                            .update({ status })
+                            .eq('cnes', u.cnes)
+                            .select()
+                            .single()
+                    );
+
+                    await panel();
+                });
+            }
+        }
+
+        p.append(item);
+    }
+
+    // SOLICITAÇÕES DE ACESSO
+
+    showRequests(p, requests, manager);
+
+    // FORMULÁRIO DO RESPONSÁVEL
+
+    if (!manager) {
+        requestForm(p, user, units);
+    }
+
+    // CADASTRO INSTITUCIONAL PELO GESTOR
+
+    if (manager) {
+
+        const f = document.createElement('form');
+
+        f.innerHTML = `
+            <h3>Cadastrar unidade</h3>
+
+            <input
+                name="name"
+                placeholder="Nome oficial"
+                required
+            >
+
+            <input
+                name="cnes"
+                placeholder="CNES"
+                pattern="[0-9]{7}"
+                maxlength="7"
+                inputmode="numeric"
+                required
+            >
+
+            <input
+                name="modality"
+                placeholder="Modalidade"
+                required
+            >
+
+            <input
+                name="responsible"
+                placeholder="Responsável"
+                required
+            >
+
+            <button type="submit">
+                Cadastrar unidade
+            </button>
+        `;
+
+        f.onsubmit = async e => {
+            e.preventDefault();
+
+            const submit = f.querySelector('button');
+            submit.disabled = true;
+
+            try {
+
+                const data = Object.fromEntries(
+                    [...new FormData(f)].map(
+                        ([key, value]) => [key, value.trim()]
+                    )
+                );
+
+                if (
+                    !/^\d{7}$/.test(data.cnes) ||
+                    !data.name ||
+                    !data.modality ||
+                    !data.responsible
+                ) {
+                    throw Error('Preencha corretamente todos os campos.');
+                }
+
+                const result = await db
+                    .from('units')
+                    .insert({
+                        ...data,
+                        owner_id: null,
+                        status: 'approved'
+                    });
+
+                if (result.error?.code === '23505') {
+                    throw Error('Este CNES já está cadastrado.');
+                }
+
+                check(result);
+
+                await panel();
+
+                msg('Unidade cadastrada com sucesso.');
+
+            } catch (e) {
+                msg(e.message);
+            } finally {
+                submit.disabled = false;
+            }
+        };
+
+        p.append(f);
+    }
+
+    button(p, 'Sair', async () => {
+        check(await db.auth.signOut());
+        location.reload();
+    });
+}
+
+// ABRIR UNIDADE
+
+async function openUnit(u) {
+
+    if (saving) {
+        throw Error('Aguarde a gravação.');
+    }
+
+    const row = check(
+        await db
+            .from('workspaces')
+            .select('*')
+            .eq('cnes', u.cnes)
+            .maybeSingle()
+    );
+
+    selected = u.cnes;
+    revision = row?.revision || 0;
+
+    base = row?.payload || {
+        official: {},
+        scores: {},
+        tables: [],
+        local: {},
+        targets: {},
+        plans: []
+    };
+
+    document.querySelector(
+        '.institution strong'
+    ).textContent = u.name;
+
+    document.querySelector(
+        '.institution small'
+    ).textContent =
+        u.modality + ' · CNES ' + u.cnes;
+
+    $('gate').hidden = true;
+
+    document.body.classList.remove('locked');
+
+    show('dash');
+}
+
+// GRAVAÇÃO SEGURA DOS INDICADORES
+
+window.cloudSave = async function(value) {
+
+    if (!selected || saving) {
+        throw Error('Gravação indisponível.');
+    }
+
+    saving = true;
+
+    const currentUnit = selected;
+    const currentRevision = revision;
+
+    try {
+
+        const snapshot = JSON.parse(
+            JSON.stringify(value)
+        );
+
+        const result = currentRevision
+
+            ? await db
+                .from('workspaces')
+                .update({
+                    payload: snapshot,
+                    revision: currentRevision + 1
+                })
+                .eq('cnes', currentUnit)
+                .eq('revision', currentRevision)
+                .select()
+                .single()
+
+            : await db
+                .from('workspaces')
+                .insert({
+                    cnes: currentUnit,
+                    payload: snapshot
+                })
+                .select()
+                .single();
+
+        const saved = check(result);
+
+        if (selected === currentUnit) {
+            revision = saved.revision;
+        }
+
+    } catch (e) {
+
+        alert(
+            'Falha ao gravar. Reabra a unidade para atualizar os dados antes de tentar novamente.'
+        );
+
+        throw e;
+
+    } finally {
+        saving = false;
+    }
+};
+
+// TROCA DE UNIDADE
+
+const side = document.querySelector('.sidefoot');
+
+button(
+    side,
+    'Trocar unidade / sair',
+    panel
+);
+
+// CONTROLE DE SESSÃO
+
+db.auth.onAuthStateChange(event => {
+
+    if (event === 'PASSWORD_RECOVERY') {
+
+        setMode('recovery');
+
+        $('loginForm').hidden = false;
+        $('gate').hidden = false;
+
+        $('unitPanel').replaceChildren();
+
+        document.body.classList.add('locked');
+    }
+
+    if (event === 'SIGNED_OUT') {
+
+        selected = null;
+        revision = 0;
+        base = undefined;
+
+        main.replaceChildren();
+
+        document.body.classList.add('locked');
+
+        $('gate').hidden = false;
+        $('loginForm').hidden = false;
+        $('registerToggle').hidden = false;
+        $('resetPassword').hidden = false;
+
+        $('unitPanel').replaceChildren();
+
+        setMode('login');
+    }
+});
+
+// INICIALIZAÇÃO
+
+const session = await db.auth.getSession();
+
+if (session.data.session && mode !== 'recovery') {
+
+    try {
+        await panel();
+    } catch (e) {
+        msg(e.message);
+    }
+}
+
+// SERVICE WORKER
+
+if ('serviceWorker' in navigator) {
+    navigator.serviceWorker
+        .register('./sw.js')
+        .catch(() => {});
+}
