@@ -101,7 +101,19 @@ function pcsmMenu(){
  const n=individual+collective;result.I7={n,d,v:d?100*n/d:null};notes.push('I7: '+individual+' atendimentos familiares RAAS + '+collective+' participações em grupos de categoria familiar explícita. Confira a classificação antes de salvar.');
  }else notes.push('I7: cabeçalhos, procedimentos ou competência incompatíveis; lançamento manual necessário.');
  }else notes.push('I7: requer RAAS, grupos e 135 da mesma competência.');
- notes.push('I10: aguarda regra de produção.');
+
+ const bc=reports.BPAC, bi=reports.BPAI;
+ if(ra&&bc&&bi){
+ const rp=get(ra,'Procedimento'),ip=get(bi,'Procedimento'),cq=get(bc,'Qtd Evol');
+ if(Math.min(rp,ip,cq)>=0&&ra.rows.every(x=>/^\d{10}$/.test(x[rp]))&&bi.rows.every(x=>/^\d{10}$/.test(x[ip]))&&bc.rows.every(x=>Number.isSafeInteger(num(x[cq]))&&num(x[cq])>=0)){
+ const individual=ra.rows.filter(x=>x[rp]==='0301080208').length;
+ const consolidated=bc.rows.reduce((sum,x)=>sum+num(x[cq]),0);
+ const production=ra.rows.length+bi.rows.length+consolidated;
+ put('I10',individual,production);
+ notes.push('I10: '+individual+' atendimentos individuais RAAS / '+production+' procedimentos (RAAS '+ra.rows.length+', BPA-I '+bi.rows.length+', BPA-C '+consolidated+'). Confira os totais e o período de extração antes de salvar.');
+ }else notes.push('I10: campos de procedimento ou quantidade incompatíveis; lançamento manual necessário.');
+ }else notes.push('I10: requer RAAS (020), BPA-I (012) e BPA-C (277) da mesma competência.');
+
 
 
  const pre=document.createElement('p');pre.textContent=notes.join(' | ');out.append(pre);const table=document.createElement('table');table.innerHTML='<tr><th>Indicador</th><th>Numerador</th><th>Denominador</th><th>Resultado</th></tr>';for(let i=1;i<=10;i++){let v=result['I'+i],tr=document.createElement('tr');for(const x of ['I'+i,v?.n??'Pendente',v?.d??'—',v?fmt(v.v):'Revisão metodológica / lançamento manual']){let td=document.createElement('td');td.textContent=x;tr.append(td)}table.append(tr)}out.append(table);const b=document.createElement('button');b.textContent='Salvar indicadores calculados';b.disabled=!Object.keys(result).length;b.onclick=async()=>{if(base!==workspace||!confirm('Gravar resultados calculados em '+m+'? Indicadores já existentes com o mesmo código serão substituídos.'))return;const old=base.local[m];base.local[m]={...old,...result};b.disabled=true;try{await store();month=m;show('entry')}catch(e){if(old)base.local[m]=old;else delete base.local[m];b.disabled=false;alert('Falha na gravação')}};out.append(b)}catch(e){out.textContent=e.message}};
